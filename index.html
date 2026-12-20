@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>PHANTOM — ALPHA 0.1</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="gfx-high">
+  <!-- Загрузочный экран -->
+  <div id="loader" class="loader">
+    <div class="loader__box">
+      <div class="loader__brand">PHANTOM</div>
+      <div class="loader__tag">ALPHA 0.1 // LOBBY</div>
+      <div class="loader__bar"><div id="loader-fill" class="loader__fill"></div></div>
+      <div id="loader-status" class="loader__status">Инициализация тактического узла...</div>
+    </div>
+  </div>
+
+  <!-- 3D сцена -->
+  <canvas id="scene-canvas" class="scene-canvas"></canvas>
+
+  <!-- HUD Лобби -->
+  <div id="hud" class="hud hidden">
+    <!-- Верхняя панель -->
+    <header class="topbar">
+      <div class="topbar__left">
+        <div class="logo-wrap">
+          <span class="logo">PHANTOM</span>
+          <span class="badge">ALPHA 0.1</span>
+        </div>
+
+        <button id="btn-profile" class="profile-chip" type="button" title="Изменить никнейм">
+          <div class="avatar">RF</div>
+          <div class="profile-meta">
+            <div class="profile-row">
+              <span id="player-name" class="player-name">FexSar</span>
+              <span id="player-lvl" class="player-lvl">LVL 1</span>
+            </div>
+            <div class="xp-bar"><div id="xp-fill" class="xp-fill"></div></div>
+          </div>
+        </button>
+      </div>
+
+      <div class="topbar__right">
+        <div class="currency">
+          <span class="currency__label silver">СЕРЕБРО</span>
+          <span id="val-silver" class="currency__val">12 500</span>
+        </div>
+        <div class="currency">
+          <span class="currency__label crystal">КРИСТАЛЛЫ</span>
+          <span id="val-crystals" class="currency__val">240</span>
+        </div>
+        <button id="btn-settings" class="icon-btn" type="button" aria-label="Настройки">⚙</button>
+      </div>
+    </header>
+
+    <!-- Левое меню -->
+    <nav class="left-nav" aria-label="Навигация лобби">
+      <button class="nav-btn is-active" data-tab="lobby" type="button">ЛОББИ</button>
+      <button class="nav-btn" data-tab="characters" type="button">ПЕРСОНАЖИ</button>
+      <button class="nav-btn" data-tab="arsenal" type="button">АРСЕНАЛ</button>
+      <button class="nav-btn" data-tab="cases" type="button">КЕЙСЫ</button>
+      <button class="nav-btn" data-tab="shop" type="button">МАГАЗИН</button>
+      <button class="nav-btn" data-tab="quests" type="button">ЗАДАНИЯ</button>
+      <button class="nav-btn" data-tab="inventory" type="button">ИНВЕНТАРЬ</button>
+    </nav>
+
+    <!-- Центр: подпись героини -->
+    <section class="hero-caption">
+      <div class="hero-caption__controls">
+        <button id="hero-prev" class="arrow-btn" type="button" aria-label="Предыдущий персонаж">‹</button>
+        <div>
+          <div id="hero-name" class="hero-name">REINA — 01</div>
+          <div id="hero-codename" class="hero-codename">RED FOX • 23 ЛЕТ</div>
+          <div id="hero-skin" class="hero-skin">Костюм: Red Fox</div>
+        </div>
+        <button id="hero-next" class="arrow-btn" type="button" aria-label="Следующий персонаж">›</button>
+      </div>
+      <div id="model-status" class="model-status">Слот VRM готов: ожидает assets/characters/reina.vrm</div>
+    </section>
+
+    <!-- Правая панель: виджеты -->
+    <aside class="right-widgets">
+      <button class="widget-card" data-action="daily" type="button">
+        <span class="widget-card__title">Ежедневная награда</span>
+        <span class="widget-card__sub">День 1 • +1 500 серебра</span>
+      </button>
+      <button class="widget-card" data-action="ad-case" type="button">
+        <span class="widget-card__title">Бесплатный кейс</span>
+        <span class="widget-card__sub">За просмотр рекламы</span>
+      </button>
+      <button class="widget-card" data-action="events" type="button">
+        <span class="widget-card__title">События</span>
+        <span class="widget-card__sub">Операция «Неон»</span>
+      </button>
+      <button class="widget-card" data-action="offers" type="button">
+        <span class="widget-card__title">Спецпредложения</span>
+        <span class="widget-card__sub">Стартовый набор</span>
+      </button>
+    </aside>
+
+    <!-- Правый нижний угол: режим и В БОЙ -->
+    <footer class="bottom-right">
+      <button id="btn-mode" class="mode-selector" type="button">
+        <span class="mode-selector__tag">РЕЖИМ</span>
+        <span id="mode-name" class="mode-selector__title">ТАКТИЧЕСКИЙ БОЙ 5V5</span>
+      </button>
+      <button id="btn-play" class="play-btn" type="button">В БОЙ</button>
+    </footer>
+
+    <!-- Выдвижная панель раздела -->
+    <div id="drawer" class="drawer hidden">
+      <div class="drawer__card">
+        <div class="drawer__head">
+          <h2 id="drawer-title">Раздел</h2>
+          <button id="drawer-close" class="icon-btn" type="button">✕</button>
+        </div>
+        <div id="drawer-body" class="drawer__body"></div>
+      </div>
+    </div>
+
+    <!-- Тост уведомлений -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
