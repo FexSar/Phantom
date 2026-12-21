@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>PHANTOM — MATCH 5V5 (ALPHA 0.3)</title>
+  <style>
+    :root {
+      --bg: #090C14;
+      --panel: rgba(21, 27, 41, 0.84);
+      --pink: #FF426F;
+      --cyan: #59D9FF;
+      --gold: #F6C968;
+      --silver: #CFD8E7;
+      --border: rgba(207, 216, 231, 0.18);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--silver); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    #match-canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    .hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; padding: env(safe-area-inset-top, 10px) env(safe-area-inset-right, 14px) env(safe-area-inset-bottom, 12px) env(safe-area-inset-left, 14px); }
+    .hud button { pointer-events: auto; cursor: pointer; border: 0; color: #fff; font-family: inherit; }
+    .hud button:active { transform: scale(0.95); }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .pill { padding: 7px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); font-size: 12px; font-weight: 800; }
+    .score-box { display: flex; align-items: center; gap: 12px; padding: 7px 16px; border-radius: 12px; background: var(--panel); border: 1px solid rgba(89, 217, 255, 0.35); font-weight: 900; }
+    .t-col { color: var(--pink); }
+    .ct-col { color: var(--cyan); }
+    .timer { color: var(--gold); font-size: 15px; min-width: 58px; text-align: center; }
+    .bomb-banner { margin: 8px auto 0; width: fit-content; padding: 6px 14px; border-radius: 999px; background: rgba(255, 66, 111, 0.25); border: 1px solid var(--pink); color: #fff; font-size: 12px; font-weight: 800; }
+    .hidden { display: none !important; }
+    .crosshair { position: fixed; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); pointer-events: none; z-index: 12; }
+    .crosshair::before, .crosshair::after { content: ""; position: absolute; background: rgba(255,255,255,0.9); }
+    .crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+    .crosshair::after { top: 8px; left: 0; width: 18px; height: 2px; }
+    .hit-flash { position: fixed; inset: 0; pointer-events: none; z-index: 9; box-shadow: inset 0 0 0 0 rgba(255,66,111,0); transition: box-shadow 0.12s ease; }
+    .hit-flash.is-hit { box-shadow: inset 0 0 80px rgba(255,66,111,0.55); }
+    .killfeed { position: fixed; right: 16px; top: 64px; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; z-index: 11; }
+    .kill-item { padding: 4px 10px; border-radius: 8px; background: rgba(9,12,20,0.78); border: 1px solid var(--border); font-size: 11px; font-weight: 700; }
+    .stick-zone { position: fixed; left: 26px; bottom: 26px; width: 132px; height: 132px; border-radius: 50%; background: rgba(21,27,41,0.45); border: 1px solid rgba(89,217,255,0.35); pointer-events: auto; touch-action: none; }
+    .stick-knob { position: absolute; left: 41px; top: 41px; width: 50px; height: 50px; border-radius: 50%; background: rgba(89,217,255,0.75); box-shadow: 0 0 18px rgba(89,217,255,0.5); }
+    .controls-right { position: fixed; right: 20px; bottom: 22px; display: grid; grid-template-columns: repeat(2, 74px); gap: 10px; }
+    .act-btn { height: 54px; border-radius: 14px; background: var(--panel); border: 1px solid var(--border); font-size: 12px; font-weight: 900; }
+    .fire-btn { grid-column: span 2; height: 68px; font-size: 16px; background: linear-gradient(135deg, var(--pink), #ff7b29); }
+    .bomb-btn { background: rgba(246,201,104,0.22); border-color: var(--gold); color: var(--gold); }
+    .bottom-stats { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 12px; }
+    .stat-box { padding: 8px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); font-size: 13px; font-weight: 800; }
+    .round-overlay { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: rgba(9,12,20,0.68); pointer-events: auto; }
+    .round-card { padding: 24px 32px; border-radius: 18px; background: #151b29; border: 1px solid var(--cyan); text-align: center; }
+    .round-card h2 { margin: 0 0 8px; font-size: 24px; color: #fff; }
+    .round-card p { margin: 0 0 18px; color: var(--silver); }
+    .round-card button { padding: 12px 24px; border-radius: 12px; background: linear-gradient(135deg, var(--pink), #ff8a3d); font-weight: 900; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="match-canvas"></canvas>
+  <div id="hit-flash" class="hit-flash"></div>
+  <div class="crosshair"></div>
+  <div id="killfeed" class="killfeed"></div>
+
+  <div class="hud">
+    <div class="top-bar">
+      <button id="btn-lobby" class="pill" type="button">← ЛОББИ</button>
+      <div class="score-box">
+        <span class="t-col">АТАКА <span id="score-t">0</span></span>
+        <span id="round-timer" class="timer">01:30</span>
+        <span class="ct-col">ЗАЩИТА <span id="score-ct">0</span></span>
+      </div>
+      <div id="alive-info" class="pill">5V5 • ЛЁГКИЕ</div>
+    </div>
+    <div id="bomb-banner" class="bomb-banner hidden">C4 ЗАЛОЖЕНА — <span id="bomb-timer">35</span>с</div>
+
+    <div id="stick-zone" class="stick-zone">
+      <div id="stick-knob" class="stick-knob"></div>
+    </div>
+
+    <div class="bottom-stats">
+      <div class="stat-box">HP <span id="hud-hp">100</span></div>
+      <div class="stat-box"><span id="hud-weapon">RIFLE</span> <span id="hud-ammo">30/30</span></div>
+    </div>
+
+    <div class="controls-right">
+      <button id="btn-weapon" class="act-btn" type="button">НОЖ / АВТ</button>
+      <button id="btn-reload" class="act-btn" type="button">РЕЛОАД</button>
+      <button id="btn-jump" class="act-btn" type="button">ПРЫЖОК</button>
+      <button id="btn-bomb" class="act-btn bomb-btn" type="button">C4</button>
+      <button id="btn-fire" class="act-btn fire-btn" type="button">ОГОНЬ</button>
+    </div>
+  </div>
+
+  <div id="round-overlay" class="round-overlay hidden">
+    <div class="round-card">
+      <h2 id="round-title">ПОБЕДА АТАКИ</h2>
+      <p id="round-reason">Все противники устранены</p>
+      <button id="btn-next-round" type="button">СЛЕДУЮЩИЙ РАУНД</button>
+    </div>
+  </div>
+
+  <script type="module" src="./js/match.js"></script>
+</body>
+</html>
