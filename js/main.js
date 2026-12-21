@@ -29,6 +29,7 @@ const DEFAULT_SAVE = {
   equippedSkin: 'red_fox',
   ownedSkins: ['red_fox'],
   soundEnabled: true,
+  blinkEnabled: false,
   graphics: 'high',
   dailyClaimed: false,
   questClaimed: false,
@@ -105,7 +106,6 @@ function renderHud() {
   document.body.classList.toggle('gfx-low', state.graphics === 'low');
 }
 
-// 3D сцена
 const canvas = el('scene-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -164,76 +164,70 @@ const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
 
 const vrmCache = new Map();
-let currentVrm = null;
-let loadToken = 0;
-let blinkTimer = 3.0;
+let activeVrm = null;
+let blinkTimer = 3.2;
 let isBlinking = false;
 let blinkProgress = 0;
 const clock = new THREE.Clock();
 
-function resetPoseSafely(vrm) {
-  const h = vrm.humanoid;
-  if (!h) return;
-  if (typeof h.resetNormalizedPose === 'function') {
-    h.resetNormalizedPose();
-  }
-  const lArm = h.getNormalizedBoneNode('leftUpperArm');
-  const rArm = h.getNormalizedBoneNode('rightUpperArm');
-  if (lArm) lArm.rotation.set(0, 0, -0.55);
-  if (rArm) rArm.rotation.set(0, 0, 0.55);
-}
-
-function attachVrm(vrm) {
-  if (currentVrm && currentVrm !== vrm) {
-    stageGroup.remove(currentVrm.scene);
-  }
+function sanitizeVrm(vrm) {
   vrm.scene.position.set(0, 0.16, 0);
-  vrm.scene.rotation.y = Math.PI;
+  vrm.scene.rotation.set(0, Math.PI, 0);
+  vrm.scene.visible = true;
   if (vrm.lookAt) vrm.lookAt.autoUpdate = false;
-  resetPoseSafely(vrm);
-  vrm.update(0);
-  if (!vrm.scene.parent) stageGroup.add(vrm.scene);
-  currentVrm = vrm;
+  if (vrm.springBoneManager) {
+    vrm.springBoneManager.enabled = false;
+  }
+  if (vrm.expressionManager) {
+    vrm.expressionManager.setValue('blink', 0);
+  }
+  vrm.scene.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.frustumCulled = false;
+    }
+  });
 }
 
-function loadHeroModel() {
+function updateHeroVisibility() {
   const hero = HEROES[state.heroIndex] || HEROES[0];
-  const token = ++loadToken;
-
-  if (currentVrm) {
-    stageGroup.remove(currentVrm.scene);
-    currentVrm = null;
+  for (const [id, vrm] of vrmCache.entries()) {
+    vrm.scene.visible = id === hero.id;
   }
+  activeVrm = vrmCache.get(hero.id) || null;
 
   if (!hero.vrm) {
-    el('model-status').textContent = `Модель ${hero.name} появится в следующих обновлениях`;
+    el('model-status').textContent = `0.2.2 • Модель ${hero.name} появится позже`;
     return;
   }
 
-  if (vrmCache.has(hero.id)) {
-    attachVrm(vrmCache.get(hero.id));
-    el('model-status').textContent = `${hero.name} • Вращай пальцем`;
+  if (activeVrm) {
+    sanitizeVrm(activeVrm);
+    el('model-status').textContent = `0.2.2 • ${hero.name} • Вращай пальцем`;
     return;
   }
 
-  el('model-status').textContent = `Загрузка ${hero.name}...`;
+  el('model-status').textContent = `0.2.2 • Загрузка ${hero.name}...`;
   loader.load(
     hero.vrm,
     (gltf) => {
-      if (token !== loadToken) return;
       const vrm = gltf.userData.vrm;
       if (!vrm) {
-        el('model-status').textContent = 'VRM-данные не найдены';
+        el('model-status').textContent = '0.2.2 • VRM-данные не найдены';
         return;
       }
+      sanitizeVrm(vrm);
+      stageGroup.add(vrm.scene);
       vrmCache.set(hero.id, vrm);
-      attachVrm(vrm);
-      el('model-status').textContent = `${hero.name} • Вращай пальцем`;
+      if ((HEROES[state.heroIndex] || HEROES[0]).id === hero.id) {
+        activeVrm = vrm;
+        el('model-status').textContent = `0.2.2 • ${hero.name} • Вращай пальцем`;
+      } else {
+        vrm.scene.visible = false;
+      }
     },
     undefined,
     () => {
-      if (token !== loadToken) return;
-      el('model-status').textContent = 'Ошибка загрузки VRM';
+      el('model-status').textContent = '0.2.2 • Ошибка загрузки VRM';
     }
   );
 }
@@ -266,6 +260,12 @@ function closeDrawer() {
 }
 el('drawer-close').addEventListener('click', closeDrawer);
 
+function openDrawer(title, html) {
+  el('drawer-title').textContent = title;
+  el('drawer-body').innerHTML = html;
+  drawer.classList.remove('hidden');
+}
+
 function renderTab(tab) {
   playUiSound(720);
   if (tab === 'characters') {
@@ -281,7 +281,7 @@ function renderTab(tab) {
         state.heroIndex = Number(b.dataset.pickHero);
         persist();
         renderHud();
-        loadHeroModel();
+        updateHeroVisibility();
         closeDrawer();
       });
     });
@@ -419,12 +419,6 @@ function renderTab(tab) {
   `);
 }
 
-function openDrawer(title, html) {
-  el('drawer-title').textContent = title;
-  el('drawer-body').innerHTML = html;
-  drawer.classList.remove('hidden');
-}
-
 document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('is-active'));
@@ -458,6 +452,10 @@ el('btn-settings').addEventListener('click', () => {
       <button id="toggle-sound" class="pill-btn" type="button">${state.soundEnabled ? 'ВКЛ' : 'ВЫКЛ'}</button>
     </div>
     <div class="option-row">
+      <span>Моргание глаз (тест VRM)</span>
+      <button id="toggle-blink" class="pill-btn" type="button">${state.blinkEnabled ? 'ВКЛ' : 'ВЫКЛ'}</button>
+    </div>
+    <div class="option-row">
       <span>Графика</span>
       <button id="toggle-gfx" class="pill-btn" type="button">${state.graphics === 'high' ? 'ВЫСОКАЯ' : 'ЭКОНОМ'}</button>
     </div>
@@ -467,6 +465,15 @@ el('btn-settings').addEventListener('click', () => {
     persist();
     closeDrawer();
     showToast(state.soundEnabled ? 'Звук включён' : 'Звук выключен');
+  });
+  el('toggle-blink').addEventListener('click', () => {
+    state.blinkEnabled = !state.blinkEnabled;
+    if (!state.blinkEnabled && activeVrm?.expressionManager) {
+      activeVrm.expressionManager.setValue('blink', 0);
+    }
+    persist();
+    closeDrawer();
+    showToast(state.blinkEnabled ? 'Моргание включено' : 'Моргание выключено');
   });
   el('toggle-gfx').addEventListener('click', () => {
     state.graphics = state.graphics === 'high' ? 'low' : 'high';
@@ -483,7 +490,7 @@ el('hero-prev').addEventListener('click', () => {
   state.heroIndex = (state.heroIndex - 1 + HEROES.length) % HEROES.length;
   persist();
   renderHud();
-  loadHeroModel();
+  updateHeroVisibility();
 });
 
 el('hero-next').addEventListener('click', () => {
@@ -491,7 +498,7 @@ el('hero-next').addEventListener('click', () => {
   state.heroIndex = (state.heroIndex + 1) % HEROES.length;
   persist();
   renderHud();
-  loadHeroModel();
+  updateHeroVisibility();
 });
 
 el('btn-mode').addEventListener('click', () => {
@@ -529,8 +536,8 @@ document.querySelectorAll('.widget-card').forEach((card) => {
 
 function runLoader() {
   const steps = [
-    [35, 'Загрузка интерфейса ALPHA 0.2.1...'],
-    [72, 'Подготовка стойки персонажа...'],
+    [35, 'Загрузка интерфейса ALPHA 0.2.2...'],
+    [72, 'Подготовка сцены...'],
     [100, 'Готово']
   ];
   let i = 0;
@@ -544,7 +551,7 @@ function runLoader() {
         el('loader').classList.add('hidden');
         el('hud').classList.remove('hidden');
         renderHud();
-        loadHeroModel();
+        updateHeroVisibility();
       }, 200);
     }
   };
@@ -553,18 +560,14 @@ function runLoader() {
 
 function animate() {
   requestAnimationFrame(animate);
-  const delta = Math.min(clock.getDelta(), 0.05);
+  const delta = Math.min(clock.getDelta(), 0.033);
   const elapsed = clock.elapsedTime;
 
   ringCyan.rotation.z = elapsed * 0.25;
   ringPink.rotation.z = -elapsed * 0.4;
 
-  if (currentVrm) {
-    currentVrm.update(delta);
-    const chest = currentVrm.humanoid?.getNormalizedBoneNode('chest');
-    if (chest) chest.rotation.x = Math.sin(elapsed * 1.8) * 0.015;
-
-    if (currentVrm.expressionManager) {
+  if (activeVrm && activeVrm.scene.visible) {
+    if (state.blinkEnabled && activeVrm.expressionManager) {
       if (!isBlinking) {
         blinkTimer -= delta;
         if (blinkTimer <= 0) {
@@ -574,14 +577,15 @@ function animate() {
       } else {
         blinkProgress += delta * 6;
         const val = Math.sin(Math.min(blinkProgress, 1) * Math.PI);
-        currentVrm.expressionManager.setValue('blink', val);
+        activeVrm.expressionManager.setValue('blink', val);
         if (blinkProgress >= 1) {
           isBlinking = false;
-          blinkTimer = 3.0 + Math.random() * 2.5;
-          currentVrm.expressionManager.setValue('blink', 0);
+          blinkTimer = 3.2 + Math.random() * 2.5;
+          activeVrm.expressionManager.setValue('blink', 0);
         }
       }
     }
+    activeVrm.expressionManager?.update();
   }
 
   if (!dragging) stageGroup.rotation.y += 0.0012;
