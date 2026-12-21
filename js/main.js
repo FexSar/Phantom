@@ -181,11 +181,19 @@ function sanitizeVrm(vrm) {
   if (vrm.expressionManager) {
     vrm.expressionManager.setValue('blink', 0);
   }
+  const h = vrm.humanoid;
+  if (h) {
+    const lArm = h.getNormalizedBoneNode('leftUpperArm');
+    const rArm = h.getNormalizedBoneNode('rightUpperArm');
+    if (lArm) lArm.rotation.z = 0.65;
+    if (rArm) rArm.rotation.z = -0.65;
+  }
   vrm.scene.traverse((obj) => {
     if (obj.isMesh) {
       obj.frustumCulled = false;
     }
   });
+}
 }
 
 function updateHeroVisibility() {
