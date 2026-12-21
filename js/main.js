@@ -2,11 +2,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
-const STORAGE_KEY = 'phantom_alpha_save_v1';
+const STORAGE_KEY = 'phantom_alpha_save_v2';
+
+const SKINS = [
+  { id: 'red_fox', name: 'Red Fox', price: 0, currency: 'silver', rarity: 'Базовый' },
+  { id: 'desert_patrol', name: 'Desert Patrol', price: 4000, currency: 'silver', rarity: 'Редкий' },
+  { id: 'night_ops', name: 'Night Operations', price: 120, currency: 'crystals', rarity: 'Эпический' },
+  { id: 'neon_huntress', name: 'Neon Huntress', price: 220, currency: 'crystals', rarity: 'Легендарный' }
+];
 
 const HEROES = [
-  { id: 'reina', name: 'REINA — 01', codename: 'RED FOX • 23 ЛЕТ', skin: 'Red Fox', vrm: './Reina%20test.vrm' },
-  { id: 'yuki', name: 'YUKI — 02', codename: 'FROST • КОНЦЕПТ', skin: 'Winter Recon', vrm: null }
+  { id: 'reina', name: 'REINA — 01', codename: 'RED FOX • 23 ЛЕТ', vrm: './Reina%20test.vrm' },
+  { id: 'yuki', name: 'YUKI — 02', codename: 'FROST • КОНЦЕПТ', vrm: null }
 ];
 
 const MODES = ['ТАКТИЧЕСКИЙ БОЙ 5V5', 'ОПЕРАЦИЯ «НЕОН»', 'ПОЛИГОН'];
@@ -19,9 +26,13 @@ const DEFAULT_SAVE = {
   crystals: 240,
   heroIndex: 0,
   modeIndex: 0,
+  equippedSkin: 'red_fox',
+  ownedSkins: ['red_fox'],
   soundEnabled: true,
   graphics: 'high',
-  dailyClaimed: false
+  dailyClaimed: false,
+  questClaimed: false,
+  freeCaseUsed: false
 };
 
 function loadSave() {
@@ -65,8 +76,23 @@ function showToast(msg) {
   showToast._timer = setTimeout(() => t.classList.add('hidden'), 2400);
 }
 
+function getSkinById(id) {
+  return SKINS.find((s) => s.id === id) || SKINS[0];
+}
+
+function grantXp(amount) {
+  state.xp += amount;
+  while (state.xp >= 100) {
+    state.xp -= 100;
+    state.level += 1;
+    state.silver += 1000;
+    showToast(`Новый уровень ${state.level}! +1 000 серебра`);
+  }
+}
+
 function renderHud() {
   const hero = HEROES[state.heroIndex] || HEROES[0];
+  const skin = getSkinById(state.equippedSkin);
   el('player-name').textContent = state.nickname;
   el('player-lvl').textContent = `LVL ${state.level}`;
   el('xp-fill').style.width = `${state.xp}%`;
@@ -74,7 +100,7 @@ function renderHud() {
   el('val-crystals').textContent = state.crystals.toLocaleString('ru-RU');
   el('hero-name').textContent = hero.name;
   el('hero-codename').textContent = hero.codename;
-  el('hero-skin').textContent = `Костюм: ${hero.skin}`;
+  el('hero-skin').textContent = `Костюм: ${skin.name}`;
   el('mode-name').textContent = MODES[state.modeIndex] || MODES[0];
   document.body.classList.toggle('gfx-low', state.graphics === 'low');
 }
@@ -86,30 +112,28 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#090C14');
-scene.fog = new THREE.FogExp2('#090C14', 0.045);
+scene.fog = new THREE.FogExp2('#090C14', 0.04);
 
-const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0, 1.45, 3.6);
-camera.lookAt(0, 1.0, 0);
+const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 1.38, 3.85);
+camera.lookAt(0, 0.96, 0);
 
-// Освещение под аниме-модель
-scene.add(new THREE.AmbientLight('#ffffff', 1.1));
-const keyLight = new THREE.DirectionalLight('#ffffff', 1.2);
-keyLight.position.set(1.5, 3.5, 3.0);
+scene.add(new THREE.AmbientLight('#ffffff', 1.25));
+const keyLight = new THREE.DirectionalLight('#ffffff', 1.0);
+keyLight.position.set(1.2, 3.2, 3.4);
 scene.add(keyLight);
 
-const cyanLight = new THREE.PointLight('#59d9ff', 10, 15);
-cyanLight.position.set(-2.5, 2.2, 2.0);
+const cyanLight = new THREE.PointLight('#59d9ff', 8, 15);
+cyanLight.position.set(-2.6, 2.0, 2.0);
 scene.add(cyanLight);
 
-const pinkLight = new THREE.PointLight('#ff426f', 10, 15);
-pinkLight.position.set(2.5, 2.0, 1.8);
+const pinkLight = new THREE.PointLight('#ff426f', 8, 15);
+pinkLight.position.set(2.6, 1.9, 1.8);
 scene.add(pinkLight);
 
 const stageGroup = new THREE.Group();
 scene.add(stageGroup);
 
-// Подиум
 const pad = new THREE.Mesh(
   new THREE.CylinderGeometry(1.15, 1.32, 0.16, 48),
   new THREE.MeshStandardMaterial({ color: '#151b29', metalness: 0.75, roughness: 0.25 })
@@ -134,15 +158,29 @@ ringPink.position.y = 0.17;
 stageGroup.add(ringPink);
 
 const floorGrid = new THREE.GridHelper(28, 28, '#59d9ff', '#1b2438');
-floorGrid.position.y = 0;
 scene.add(floorGrid);
 
-// Загрузчик VRM
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
 
 let currentVrm = null;
+let blinkTimer = 2.8;
+let isBlinking = false;
+let blinkProgress = 0;
 const clock = new THREE.Clock();
+
+function applyIdlePose(vrm) {
+  const h = vrm.humanoid;
+  if (!h) return;
+  const lArm = h.getNormalizedBoneNode('leftUpperArm');
+  const rArm = h.getNormalizedBoneNode('rightUpperArm');
+  const lFore = h.getNormalizedBoneNode('leftLowerArm');
+  const rFore = h.getNormalizedBoneNode('rightLowerArm');
+  if (lArm) lArm.rotation.z = -1.18;
+  if (rArm) rArm.rotation.z = 1.18;
+  if (lFore) lFore.rotation.y = -0.35;
+  if (rFore) rFore.rotation.y = 0.35;
+}
 
 function clearCurrentVrm() {
   if (!currentVrm) return;
@@ -156,7 +194,7 @@ function loadHeroModel() {
   clearCurrentVrm();
 
   if (!hero.vrm) {
-    el('model-status').textContent = `Модель ${hero.name} ещё не добавлена`;
+    el('model-status').textContent = `Модель ${hero.name} появится в следующих обновлениях`;
     return;
   }
 
@@ -166,26 +204,22 @@ function loadHeroModel() {
     (gltf) => {
       const vrm = gltf.userData.vrm;
       if (!vrm) {
-        el('model-status').textContent = 'Файл загружен, но VRM-данные не найдены';
+        el('model-status').textContent = 'VRM-данные не найдены';
         return;
       }
       VRMUtils.removeUnnecessaryJoints(vrm.scene);
       vrm.scene.position.set(0, 0.16, 0);
-      // Поворот лицом к камере
       vrm.scene.rotation.y = Math.PI;
+      // Отключаем резкий авто-взгляд, чтобы глаза не «вываливались»
+      if (vrm.lookAt) vrm.lookAt.autoUpdate = false;
+      applyIdlePose(vrm);
       stageGroup.add(vrm.scene);
       currentVrm = vrm;
-      el('model-status').textContent = `Модель загружена • Вращай пальцем`;
+      el('model-status').textContent = 'REINA — 01 в стойке • Вращай пальцем';
     },
-    (progress) => {
-      if (progress.total > 0) {
-        const pct = Math.round((progress.loaded / progress.total) * 100);
-        el('model-status').textContent = `Загрузка модели: ${pct}%`;
-      }
-    },
-    (error) => {
-      console.error(error);
-      el('model-status').textContent = `Ошибка загрузки VRM (${hero.vrm})`;
+    undefined,
+    () => {
+      el('model-status').textContent = 'Ошибка загрузки VRM';
     }
   );
 }
@@ -200,7 +234,6 @@ function resize() {
 resize();
 window.addEventListener('resize', resize);
 
-// Вращение пальцем
 let dragging = false;
 let lastX = 0;
 canvas.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; });
@@ -212,19 +245,172 @@ window.addEventListener('pointermove', (e) => {
   stageGroup.rotation.y += dx * 0.01;
 });
 
-// Окно разделов
+// Вкладки и окна
 const drawer = el('drawer');
-function openDrawer(title, html) {
+function closeDrawer() {
+  playUiSound(440);
+  drawer.classList.add('hidden');
+}
+el('drawer-close').addEventListener('click', closeDrawer);
+
+function renderTab(tab) {
   playUiSound(720);
+  if (tab === 'characters') {
+    const html = HEROES.map((h, idx) => `
+      <div class="option-row">
+        <div class="option-meta"><strong>${h.name}</strong><span>${h.codename}</span></div>
+        <button class="pill-btn" data-pick-hero="${idx}">${state.heroIndex === idx ? 'ВЫБРАН' : 'ВЫБРАТЬ'}</button>
+      </div>
+    `).join('');
+    openDrawer('Персонажи', html);
+    drawer.querySelectorAll('[data-pick-hero]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.heroIndex = Number(b.dataset.pickHero);
+        persist();
+        renderHud();
+        loadHeroModel();
+        closeDrawer();
+      });
+    });
+    return;
+  }
+
+  if (tab === 'inventory') {
+    const html = state.ownedSkins.map((id) => {
+      const s = getSkinById(id);
+      const active = state.equippedSkin === id;
+      return `
+        <div class="option-row">
+          <div class="option-meta"><strong>${s.name}</strong><span>${s.rarity}</span></div>
+          <button class="pill-btn" data-equip="${id}">${active ? 'НАДЕТО' : 'НАДЕТЬ'}</button>
+        </div>
+      `;
+    }).join('');
+    openDrawer('Инвентарь — Костюмы', html);
+    drawer.querySelectorAll('[data-equip]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.equippedSkin = b.dataset.equip;
+        persist();
+        renderHud();
+        showToast(`Надет костюм: ${getSkinById(state.equippedSkin).name}`);
+        renderTab('inventory');
+      });
+    });
+    return;
+  }
+
+  if (tab === 'shop') {
+    const html = SKINS.filter((s) => s.price > 0).map((s) => {
+      const owned = state.ownedSkins.includes(s.id);
+      const label = s.currency === 'silver' ? `${s.price} сер.` : `${s.price} крист.`;
+      return `
+        <div class="option-row">
+          <div class="option-meta"><strong>${s.name}</strong><span>${s.rarity} • ${label}</span></div>
+          <button class="pill-btn ${owned ? '' : 'pill-btn--pink'}" data-buy="${s.id}" ${owned ? 'disabled' : ''}>
+            ${owned ? 'КУПЛЕНО' : 'КУПИТЬ'}
+          </button>
+        </div>
+      `;
+    }).join('');
+    openDrawer('Магазин костюмов', html);
+    drawer.querySelectorAll('[data-buy]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const s = getSkinById(b.dataset.buy);
+        if (s.currency === 'silver') {
+          if (state.silver < s.price) return showToast('Не хватает серебра');
+          state.silver -= s.price;
+        } else {
+          if (state.crystals < s.price) return showToast('Не хватает кристаллов');
+          state.crystals -= s.price;
+        }
+        state.ownedSkins.push(s.id);
+        state.equippedSkin = s.id;
+        grantXp(25);
+        persist();
+        renderHud();
+        showToast(`Куплен костюм ${s.name}!`);
+        renderTab('shop');
+      });
+    });
+    return;
+  }
+
+  if (tab === 'cases') {
+    openDrawer('Тактические кейсы', `
+      <div class="option-row">
+        <div class="option-meta"><strong>Кейс «Неон Альфа»</strong><span>Шанс: серебро, кристаллы или костюм</span></div>
+        <button id="open-case-btn" class="pill-btn pill-btn--pink">ОТКРЫТЬ (1 500 сер.)</button>
+      </div>
+      <div id="case-result" class="case-drop hidden"></div>
+    `);
+    el('open-case-btn').addEventListener('click', () => {
+      if (state.silver < 1500) return showToast('Нужно 1 500 серебра');
+      state.silver -= 1500;
+      const roll = Math.random();
+      let dropText = '';
+      if (roll < 0.55) {
+        state.silver += 2400;
+        dropText = 'Выпало: +2 400 серебра!';
+      } else if (roll < 0.85) {
+        state.crystals += 60;
+        dropText = 'Выпало: +60 кристаллов!';
+      } else {
+        const unowned = SKINS.filter((s) => !state.ownedSkins.includes(s.id));
+        if (unowned.length) {
+          const picked = unowned[Math.floor(Math.random() * unowned.length)];
+          state.ownedSkins.push(picked.id);
+          dropText = `КОСТЮМ: ${picked.name}!`;
+        } else {
+          state.crystals += 120;
+          dropText = 'Дубликат костюма → +120 кристаллов!';
+        }
+      }
+      grantXp(20);
+      persist();
+      renderHud();
+      playUiSound(920, 0.14);
+      const resBox = el('case-result');
+      resBox.textContent = dropText;
+      resBox.classList.remove('hidden');
+    });
+    return;
+  }
+
+  if (tab === 'quests') {
+    openDrawer('Задания', `
+      <div class="option-row">
+        <div class="option-meta"><strong>Первый вход в ALPHA 0.2</strong><span>Награда: +2 000 серебра и +40 XP</span></div>
+        <button id="claim-quest" class="pill-btn" ${state.questClaimed ? 'disabled' : ''}>
+          ${state.questClaimed ? 'ПОЛУЧЕНО' : 'ЗАБРАТЬ'}
+        </button>
+      </div>
+    `);
+    el('claim-quest')?.addEventListener('click', () => {
+      if (state.questClaimed) return;
+      state.questClaimed = true;
+      state.silver += 2000;
+      grantXp(40);
+      persist();
+      renderHud();
+      showToast('Награда за задание получена!');
+      renderTab('quests');
+    });
+    return;
+  }
+
+  openDrawer('Арсенал', `
+    <div class="option-row">
+      <div class="option-meta"><strong>M4A1 Phantom (базовая)</strong><span>Штурмовая винтовка • Модель оружия подключим в ALPHA 0.3</span></div>
+      <span class="pill-btn">ЭКИПИРОВАНО</span>
+    </div>
+  `);
+}
+
+function openDrawer(title, html) {
   el('drawer-title').textContent = title;
   el('drawer-body').innerHTML = html;
   drawer.classList.remove('hidden');
 }
-
-el('drawer-close').addEventListener('click', () => {
-  playUiSound(440);
-  drawer.classList.add('hidden');
-});
 
 document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -232,15 +418,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.classList.add('is-active');
     const tab = btn.dataset.tab;
     if (tab === 'lobby') return playUiSound(600);
-    const labels = {
-      characters: 'ПЕРСОНАЖИ — Тестовая REINA — 01 уже в лобби!',
-      arsenal: 'АРСЕНАЛ — Штурмовые винтовки и скины появятся в ALPHA 0.2.',
-      cases: 'КЕЙСЫ — Контейнеры с костюмами и валютой.',
-      shop: 'МАГАЗИН — Косметика и спецпредложения.',
-      quests: 'ЗАДАНИЯ — Ежедневные контракты.',
-      inventory: 'ИНВЕНТАРЬ — Твоя экипировка и предметы.'
-    };
-    openDrawer(btn.textContent, `<div class="option-row"><span>${labels[tab]}</span></div>`);
+    renderTab(tab);
   });
 });
 
@@ -255,7 +433,7 @@ el('btn-profile').addEventListener('click', () => {
     state.nickname = val;
     persist();
     renderHud();
-    drawer.classList.add('hidden');
+    closeDrawer();
     showToast('Никнейм сохранён');
   });
 });
@@ -267,14 +445,14 @@ el('btn-settings').addEventListener('click', () => {
       <button id="toggle-sound" class="pill-btn" type="button">${state.soundEnabled ? 'ВКЛ' : 'ВЫКЛ'}</button>
     </div>
     <div class="option-row">
-      <span>Графика (адаптация под слабые устройства)</span>
+      <span>Графика</span>
       <button id="toggle-gfx" class="pill-btn" type="button">${state.graphics === 'high' ? 'ВЫСОКАЯ' : 'ЭКОНОМ'}</button>
     </div>
   `);
   el('toggle-sound').addEventListener('click', () => {
     state.soundEnabled = !state.soundEnabled;
     persist();
-    drawer.classList.add('hidden');
+    closeDrawer();
     showToast(state.soundEnabled ? 'Звук включён' : 'Звук выключен');
   });
   el('toggle-gfx').addEventListener('click', () => {
@@ -282,7 +460,7 @@ el('btn-settings').addEventListener('click', () => {
     persist();
     resize();
     renderHud();
-    drawer.classList.add('hidden');
+    closeDrawer();
     showToast(`Графика: ${state.graphics === 'high' ? 'высокая' : 'эконом'}`);
   });
 });
@@ -312,28 +490,34 @@ el('btn-mode').addEventListener('click', () => {
 
 el('btn-play').addEventListener('click', () => {
   playUiSound(880, 0.12);
-  showToast('Режим в разработке — собираем лобби ALPHA 0.1');
+  showToast('Матчмейкинг в разработке — ALPHA 0.2');
 });
 
 document.querySelectorAll('.widget-card').forEach((card) => {
   card.addEventListener('click', () => {
     const act = card.dataset.action;
-    if (act === 'daily' && !state.dailyClaimed) {
+    if (act === 'daily') {
+      if (state.dailyClaimed) return showToast('Награда уже получена');
       state.silver += 1500;
       state.dailyClaimed = true;
+      grantXp(15);
       persist();
       renderHud();
       showToast('Получено +1 500 серебра');
-      return;
+    } else if (act === 'ad-case') {
+      renderTab('cases');
+    } else if (act === 'offers') {
+      renderTab('shop');
+    } else {
+      renderTab('quests');
     }
-    openDrawer(card.querySelector('.widget-card__title').textContent, '<div class="option-row"><span>Модуль будет подключён в следующих этапах.</span></div>');
   });
 });
 
 function runLoader() {
   const steps = [
-    [35, 'Загрузка интерфейса лобби...'],
-    [72, 'Подготовка 3D-платформы...'],
+    [35, 'Загрузка интерфейса ALPHA 0.2...'],
+    [72, 'Подготовка стойки персонажа...'],
     [100, 'Готово']
   ];
   let i = 0;
@@ -341,15 +525,14 @@ function runLoader() {
     const [pct, text] = steps[i++];
     el('loader-fill').style.width = `${pct}%`;
     el('loader-status').textContent = text;
-    if (i < steps.length) {
-      setTimeout(tick, 220);
-    } else {
+    if (i < steps.length) setTimeout(tick, 200);
+    else {
       setTimeout(() => {
         el('loader').classList.add('hidden');
         el('hud').classList.remove('hidden');
         renderHud();
         loadHeroModel();
-      }, 220);
+      }, 200);
     }
   };
   tick();
@@ -363,16 +546,31 @@ function animate() {
   ringCyan.rotation.z = elapsed * 0.25;
   ringPink.rotation.z = -elapsed * 0.4;
 
-  // Лёгкое дыхание и покачивание модели
   if (currentVrm) {
     currentVrm.update(delta);
-    const spine = currentVrm.humanoid?.getNormalizedBoneNode('spine');
-    if (spine) {
-      spine.rotation.x = Math.sin(elapsed * 1.8) * 0.025;
+    const chest = currentVrm.humanoid?.getNormalizedBoneNode('chest') || currentVrm.humanoid?.getNormalizedBoneNode('spine');
+    if (chest) chest.rotation.x = Math.sin(elapsed * 2.0) * 0.02;
+
+    // Плавное моргание
+    if (!isBlinking) {
+      blinkTimer -= delta;
+      if (blinkTimer <= 0) {
+        isBlinking = true;
+        blinkProgress = 0;
+      }
+    } else {
+      blinkProgress += delta * 6;
+      const val = Math.sin(Math.min(blinkProgress, 1) * Math.PI);
+      currentVrm.expressionManager?.setValue('blink', val);
+      if (blinkProgress >= 1) {
+        isBlinking = false;
+        blinkTimer = 2.6 + Math.random() * 2.2;
+        currentVrm.expressionManager?.setValue('blink', 0);
+      }
     }
   }
 
-  if (!dragging) stageGroup.rotation.y += 0.0018;
+  if (!dragging) stageGroup.rotation.y += 0.0015;
   renderer.render(scene, camera);
 }
 
