@@ -510,7 +510,7 @@ el('btn-mode').addEventListener('click', () => {
 
 el('btn-play').addEventListener('click', () => {
   playUiSound(880, 0.12);
-  showToast('Матчмейкинг в разработке — ALPHA 0.2');
+  window.location.href = './match.html';
 });
 
 document.querySelectorAll('.widget-card').forEach((card) => {
