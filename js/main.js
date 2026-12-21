@@ -194,7 +194,6 @@ function sanitizeVrm(vrm) {
     }
   });
 }
-}
 
 function updateHeroVisibility() {
   const hero = HEROES[state.heroIndex] || HEROES[0];
