@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMLoaderPlugin } from '@pixiv/three-vrm';
 
 const STORAGE_KEY = 'phantom_alpha_save_v2';
 
@@ -100,7 +100,7 @@ function renderHud() {
   el('val-crystals').textContent = state.crystals.toLocaleString('ru-RU');
   el('hero-name').textContent = hero.name;
   el('hero-codename').textContent = hero.codename;
-  el('hero-skin').textContent = `Костюм: ${skin.name}`;
+  el('hero-skin').textContent = `Костюм: ${skin.name} (HUD)`;
   el('mode-name').textContent = MODES[state.modeIndex] || MODES[0];
   document.body.classList.toggle('gfx-low', state.graphics === 'low');
 }
@@ -163,38 +163,56 @@ scene.add(floorGrid);
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
 
+const vrmCache = new Map();
 let currentVrm = null;
-let blinkTimer = 2.8;
+let loadToken = 0;
+let blinkTimer = 3.0;
 let isBlinking = false;
 let blinkProgress = 0;
 const clock = new THREE.Clock();
 
-function applyIdlePose(vrm) {
+function resetPoseSafely(vrm) {
   const h = vrm.humanoid;
   if (!h) return;
+  if (typeof h.resetNormalizedPose === 'function') {
+    h.resetNormalizedPose();
+  }
   const lArm = h.getNormalizedBoneNode('leftUpperArm');
   const rArm = h.getNormalizedBoneNode('rightUpperArm');
-  const lFore = h.getNormalizedBoneNode('leftLowerArm');
-  const rFore = h.getNormalizedBoneNode('rightLowerArm');
-  if (lArm) lArm.rotation.z = -1.18;
-  if (rArm) rArm.rotation.z = 1.18;
-  if (lFore) lFore.rotation.y = -0.35;
-  if (rFore) rFore.rotation.y = 0.35;
+  if (lArm) lArm.rotation.set(0, 0, -0.55);
+  if (rArm) rArm.rotation.set(0, 0, 0.55);
 }
 
-function clearCurrentVrm() {
-  if (!currentVrm) return;
-  stageGroup.remove(currentVrm.scene);
-  VRMUtils.deepDispose(currentVrm.scene);
-  currentVrm = null;
+function attachVrm(vrm) {
+  if (currentVrm && currentVrm !== vrm) {
+    stageGroup.remove(currentVrm.scene);
+  }
+  vrm.scene.position.set(0, 0.16, 0);
+  vrm.scene.rotation.y = Math.PI;
+  if (vrm.lookAt) vrm.lookAt.autoUpdate = false;
+  resetPoseSafely(vrm);
+  vrm.update(0);
+  if (!vrm.scene.parent) stageGroup.add(vrm.scene);
+  currentVrm = vrm;
 }
 
 function loadHeroModel() {
   const hero = HEROES[state.heroIndex] || HEROES[0];
-  clearCurrentVrm();
+  const token = ++loadToken;
+
+  if (currentVrm) {
+    stageGroup.remove(currentVrm.scene);
+    currentVrm = null;
+  }
 
   if (!hero.vrm) {
     el('model-status').textContent = `Модель ${hero.name} появится в следующих обновлениях`;
+    return;
+  }
+
+  if (vrmCache.has(hero.id)) {
+    attachVrm(vrmCache.get(hero.id));
+    el('model-status').textContent = `${hero.name} • Вращай пальцем`;
     return;
   }
 
@@ -202,23 +220,19 @@ function loadHeroModel() {
   loader.load(
     hero.vrm,
     (gltf) => {
+      if (token !== loadToken) return;
       const vrm = gltf.userData.vrm;
       if (!vrm) {
         el('model-status').textContent = 'VRM-данные не найдены';
         return;
       }
-      VRMUtils.removeUnnecessaryJoints(vrm.scene);
-      vrm.scene.position.set(0, 0.16, 0);
-      vrm.scene.rotation.y = Math.PI;
-      // Отключаем резкий авто-взгляд, чтобы глаза не «вываливались»
-      if (vrm.lookAt) vrm.lookAt.autoUpdate = false;
-      applyIdlePose(vrm);
-      stageGroup.add(vrm.scene);
-      currentVrm = vrm;
-      el('model-status').textContent = 'REINA — 01 в стойке • Вращай пальцем';
+      vrmCache.set(hero.id, vrm);
+      attachVrm(vrm);
+      el('model-status').textContent = `${hero.name} • Вращай пальцем`;
     },
     undefined,
     () => {
+      if (token !== loadToken) return;
       el('model-status').textContent = 'Ошибка загрузки VRM';
     }
   );
@@ -245,7 +259,6 @@ window.addEventListener('pointermove', (e) => {
   stageGroup.rotation.y += dx * 0.01;
 });
 
-// Вкладки и окна
 const drawer = el('drawer');
 function closeDrawer() {
   playUiSound(440);
@@ -281,7 +294,7 @@ function renderTab(tab) {
       const active = state.equippedSkin === id;
       return `
         <div class="option-row">
-          <div class="option-meta"><strong>${s.name}</strong><span>${s.rarity}</span></div>
+          <div class="option-meta"><strong>${s.name}</strong><span>${s.rarity} • 3D-смена позже</span></div>
           <button class="pill-btn" data-equip="${id}">${active ? 'НАДЕТО' : 'НАДЕТЬ'}</button>
         </div>
       `;
@@ -292,7 +305,7 @@ function renderTab(tab) {
         state.equippedSkin = b.dataset.equip;
         persist();
         renderHud();
-        showToast(`Надет костюм: ${getSkinById(state.equippedSkin).name}`);
+        showToast(`Надет костюм (HUD): ${getSkinById(state.equippedSkin).name}`);
         renderTab('inventory');
       });
     });
@@ -516,7 +529,7 @@ document.querySelectorAll('.widget-card').forEach((card) => {
 
 function runLoader() {
   const steps = [
-    [35, 'Загрузка интерфейса ALPHA 0.2...'],
+    [35, 'Загрузка интерфейса ALPHA 0.2.1...'],
     [72, 'Подготовка стойки персонажа...'],
     [100, 'Готово']
   ];
@@ -540,7 +553,7 @@ function runLoader() {
 
 function animate() {
   requestAnimationFrame(animate);
-  const delta = clock.getDelta();
+  const delta = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.elapsedTime;
 
   ringCyan.rotation.z = elapsed * 0.25;
@@ -548,29 +561,30 @@ function animate() {
 
   if (currentVrm) {
     currentVrm.update(delta);
-    const chest = currentVrm.humanoid?.getNormalizedBoneNode('chest') || currentVrm.humanoid?.getNormalizedBoneNode('spine');
-    if (chest) chest.rotation.x = Math.sin(elapsed * 2.0) * 0.02;
+    const chest = currentVrm.humanoid?.getNormalizedBoneNode('chest');
+    if (chest) chest.rotation.x = Math.sin(elapsed * 1.8) * 0.015;
 
-    // Плавное моргание
-    if (!isBlinking) {
-      blinkTimer -= delta;
-      if (blinkTimer <= 0) {
-        isBlinking = true;
-        blinkProgress = 0;
-      }
-    } else {
-      blinkProgress += delta * 6;
-      const val = Math.sin(Math.min(blinkProgress, 1) * Math.PI);
-      currentVrm.expressionManager?.setValue('blink', val);
-      if (blinkProgress >= 1) {
-        isBlinking = false;
-        blinkTimer = 2.6 + Math.random() * 2.2;
-        currentVrm.expressionManager?.setValue('blink', 0);
+    if (currentVrm.expressionManager) {
+      if (!isBlinking) {
+        blinkTimer -= delta;
+        if (blinkTimer <= 0) {
+          isBlinking = true;
+          blinkProgress = 0;
+        }
+      } else {
+        blinkProgress += delta * 6;
+        const val = Math.sin(Math.min(blinkProgress, 1) * Math.PI);
+        currentVrm.expressionManager.setValue('blink', val);
+        if (blinkProgress >= 1) {
+          isBlinking = false;
+          blinkTimer = 3.0 + Math.random() * 2.5;
+          currentVrm.expressionManager.setValue('blink', 0);
+        }
       }
     }
   }
 
-  if (!dragging) stageGroup.rotation.y += 0.0015;
+  if (!dragging) stageGroup.rotation.y += 0.0012;
   renderer.render(scene, camera);
 }
 
