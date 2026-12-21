@@ -13,7 +13,7 @@ try {
 
 const canvas = document.getElementById('match-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -496,7 +496,6 @@ function animate() {
   gunGroup.position.z = player.recoil * 0.6;
 
   renderer.render(scene, camera);
-  requestAnimationFrame(animate);
 }
 
 window.addEventListener('resize', () => {
