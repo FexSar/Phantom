@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
 const STORAGE_KEY = 'phantom_alpha_save_v1';
 
 const HEROES = [
-  { id: 'reina', name: 'REINA — 01', codename: 'RED FOX • 23 ЛЕТ', skin: 'Red Fox', vrm: './assets/characters/reina.vrm' },
-  { id: 'yuki', name: 'YUKI — 02', codename: 'FROST • КОНЦЕПТ', skin: 'Winter Recon', vrm: './assets/characters/yuki.vrm' }
+  { id: 'reina', name: 'REINA — 01', codename: 'RED FOX • 23 ЛЕТ', skin: 'Red Fox', vrm: './Reina%20test.vrm' },
+  { id: 'yuki', name: 'YUKI — 02', codename: 'FROST • КОНЦЕПТ', skin: 'Winter Recon', vrm: null }
 ];
 
 const MODES = ['ТАКТИЧЕСКИЙ БОЙ 5V5', 'ОПЕРАЦИЯ «НЕОН»', 'ПОЛИГОН'];
@@ -32,12 +34,10 @@ function loadSave() {
 }
 
 let state = loadSave();
-
 function persist() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
 }
 
-// Звуки интерфейса без внешних файлов
 let audioCtx = null;
 function playUiSound(freq = 640, duration = 0.06) {
   if (!state.soundEnabled) return;
@@ -79,56 +79,116 @@ function renderHud() {
   document.body.classList.toggle('gfx-low', state.graphics === 'low');
 }
 
-// 3D сцена (тактическая платформа + вращение пальцем)
+// 3D сцена
 const canvas = el('scene-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#090C14');
 scene.fog = new THREE.FogExp2('#090C14', 0.045);
 
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0, 1.85, 5.2);
-camera.lookAt(0, 1.15, 0);
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 1.45, 3.6);
+camera.lookAt(0, 1.0, 0);
 
-scene.add(new THREE.AmbientLight('#cfd8e7', 0.9));
-const cyanLight = new THREE.PointLight('#59d9ff', 14, 18);
-cyanLight.position.set(-3.2, 2.8, 2.5);
+// Освещение под аниме-модель
+scene.add(new THREE.AmbientLight('#ffffff', 1.1));
+const keyLight = new THREE.DirectionalLight('#ffffff', 1.2);
+keyLight.position.set(1.5, 3.5, 3.0);
+scene.add(keyLight);
+
+const cyanLight = new THREE.PointLight('#59d9ff', 10, 15);
+cyanLight.position.set(-2.5, 2.2, 2.0);
 scene.add(cyanLight);
 
-const pinkLight = new THREE.PointLight('#ff426f', 14, 18);
-pinkLight.position.set(3.2, 2.4, 2.2);
+const pinkLight = new THREE.PointLight('#ff426f', 10, 15);
+pinkLight.position.set(2.5, 2.0, 1.8);
 scene.add(pinkLight);
 
 const stageGroup = new THREE.Group();
 scene.add(stageGroup);
 
-// Неоновый подиум (без примитивных персонажей)
+// Подиум
 const pad = new THREE.Mesh(
-  new THREE.CylinderGeometry(1.45, 1.65, 0.18, 48),
+  new THREE.CylinderGeometry(1.15, 1.32, 0.16, 48),
   new THREE.MeshStandardMaterial({ color: '#151b29', metalness: 0.75, roughness: 0.25 })
 );
-pad.position.y = 0.09;
+pad.position.y = 0.08;
 stageGroup.add(pad);
 
 const ringCyan = new THREE.Mesh(
-  new THREE.TorusGeometry(1.52, 0.025, 12, 64),
+  new THREE.TorusGeometry(1.22, 0.02, 12, 64),
   new THREE.MeshBasicMaterial({ color: '#59d9ff' })
 );
 ringCyan.rotation.x = Math.PI / 2;
-ringCyan.position.y = 0.19;
+ringCyan.position.y = 0.17;
 stageGroup.add(ringCyan);
 
 const ringPink = new THREE.Mesh(
-  new THREE.TorusGeometry(1.15, 0.015, 12, 64),
+  new THREE.TorusGeometry(0.92, 0.014, 12, 64),
   new THREE.MeshBasicMaterial({ color: '#ff426f' })
 );
 ringPink.rotation.x = Math.PI / 2;
-ringPink.position.y = 0.19;
+ringPink.position.y = 0.17;
 stageGroup.add(ringPink);
 
 const floorGrid = new THREE.GridHelper(28, 28, '#59d9ff', '#1b2438');
 floorGrid.position.y = 0;
 scene.add(floorGrid);
+
+// Загрузчик VRM
+const loader = new GLTFLoader();
+loader.register((parser) => new VRMLoaderPlugin(parser));
+
+let currentVrm = null;
+const clock = new THREE.Clock();
+
+function clearCurrentVrm() {
+  if (!currentVrm) return;
+  stageGroup.remove(currentVrm.scene);
+  VRMUtils.deepDispose(currentVrm.scene);
+  currentVrm = null;
+}
+
+function loadHeroModel() {
+  const hero = HEROES[state.heroIndex] || HEROES[0];
+  clearCurrentVrm();
+
+  if (!hero.vrm) {
+    el('model-status').textContent = `Модель ${hero.name} ещё не добавлена`;
+    return;
+  }
+
+  el('model-status').textContent = `Загрузка ${hero.name}...`;
+  loader.load(
+    hero.vrm,
+    (gltf) => {
+      const vrm = gltf.userData.vrm;
+      if (!vrm) {
+        el('model-status').textContent = 'Файл загружен, но VRM-данные не найдены';
+        return;
+      }
+      VRMUtils.removeUnnecessaryJoints(vrm.scene);
+      vrm.scene.position.set(0, 0.16, 0);
+      // Поворот лицом к камере
+      vrm.scene.rotation.y = Math.PI;
+      stageGroup.add(vrm.scene);
+      currentVrm = vrm;
+      el('model-status').textContent = `Модель загружена • Вращай пальцем`;
+    },
+    (progress) => {
+      if (progress.total > 0) {
+        const pct = Math.round((progress.loaded / progress.total) * 100);
+        el('model-status').textContent = `Загрузка модели: ${pct}%`;
+      }
+    },
+    (error) => {
+      console.error(error);
+      el('model-status').textContent = `Ошибка загрузки VRM (${hero.vrm})`;
+    }
+  );
+}
 
 function resize() {
   const dprCap = state.graphics === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
@@ -140,7 +200,7 @@ function resize() {
 resize();
 window.addEventListener('resize', resize);
 
-// Вращение платформы пальцем
+// Вращение пальцем
 let dragging = false;
 let lastX = 0;
 canvas.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; });
@@ -151,19 +211,6 @@ window.addEventListener('pointermove', (e) => {
   lastX = e.clientX;
   stageGroup.rotation.y += dx * 0.01;
 });
-
-// Проверка наличия VRM без ошибок консоли
-async function checkVrmAvailability() {
-  const hero = HEROES[state.heroIndex] || HEROES[0];
-  try {
-    const res = await fetch(hero.vrm, { method: 'HEAD' });
-    el('model-status').textContent = res.ok
-      ? `VRM найден: ${hero.vrm} (подключим загрузчик следующим шагом)`
-      : `Слот VRM готов: добавь ${hero.vrm} в репозиторий`;
-  } catch {
-    el('model-status').textContent = `Слот VRM готов: ожидает ${hero.vrm}`;
-  }
-}
 
 // Окно разделов
 const drawer = el('drawer');
@@ -186,7 +233,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     const tab = btn.dataset.tab;
     if (tab === 'lobby') return playUiSound(600);
     const labels = {
-      characters: 'ПЕРСОНАЖИ — Стартовая героиня REINA — 01 (RED FOX). Модель VRM в разработке.',
+      characters: 'ПЕРСОНАЖИ — Тестовая REINA — 01 уже в лобби!',
       arsenal: 'АРСЕНАЛ — Штурмовые винтовки и скины появятся в ALPHA 0.2.',
       cases: 'КЕЙСЫ — Контейнеры с костюмами и валютой.',
       shop: 'МАГАЗИН — Косметика и спецпредложения.',
@@ -245,7 +292,7 @@ el('hero-prev').addEventListener('click', () => {
   state.heroIndex = (state.heroIndex - 1 + HEROES.length) % HEROES.length;
   persist();
   renderHud();
-  checkVrmAvailability();
+  loadHeroModel();
 });
 
 el('hero-next').addEventListener('click', () => {
@@ -253,7 +300,7 @@ el('hero-next').addEventListener('click', () => {
   state.heroIndex = (state.heroIndex + 1) % HEROES.length;
   persist();
   renderHud();
-  checkVrmAvailability();
+  loadHeroModel();
 });
 
 el('btn-mode').addEventListener('click', () => {
@@ -283,7 +330,6 @@ document.querySelectorAll('.widget-card').forEach((card) => {
   });
 });
 
-// Анимация загрузки
 function runLoader() {
   const steps = [
     [35, 'Загрузка интерфейса лобби...'],
@@ -302,21 +348,33 @@ function runLoader() {
         el('loader').classList.add('hidden');
         el('hud').classList.remove('hidden');
         renderHud();
-        checkVrmAvailability();
+        loadHeroModel();
       }, 220);
     }
   };
   tick();
 }
 
-function animate(t) {
+function animate() {
   requestAnimationFrame(animate);
-  const s = t * 0.001;
-  ringCyan.rotation.z = s * 0.25;
-  ringPink.rotation.z = -s * 0.4;
-  if (!dragging) stageGroup.rotation.y += 0.0025;
+  const delta = clock.getDelta();
+  const elapsed = clock.elapsedTime;
+
+  ringCyan.rotation.z = elapsed * 0.25;
+  ringPink.rotation.z = -elapsed * 0.4;
+
+  // Лёгкое дыхание и покачивание модели
+  if (currentVrm) {
+    currentVrm.update(delta);
+    const spine = currentVrm.humanoid?.getNormalizedBoneNode('spine');
+    if (spine) {
+      spine.rotation.x = Math.sin(elapsed * 1.8) * 0.025;
+    }
+  }
+
+  if (!dragging) stageGroup.rotation.y += 0.0018;
   renderer.render(scene, camera);
 }
 
 runLoader();
-animate(0);
+animate();
